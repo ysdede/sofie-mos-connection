@@ -37,6 +37,7 @@ export class MosSocketClient extends EventEmitter<MosSocketClientEvents> {
 
 	private _description: string
 	private _client: Socket | undefined
+	private _decoder: ReturnType<typeof iconv.getDecoder> | undefined
 	private _shouldBeConnected = false
 	private _connected = false
 	private _lastConnectionAttempt = 0
@@ -111,6 +112,8 @@ export class MosSocketClient extends EventEmitter<MosSocketClientEvents> {
 				// (re)create client, either on first run or new attempt:
 				if (!this._client) {
 					this._client = new Socket()
+					// A new socket starts a new byte stream, so it gets a fresh decoder:
+					this._decoder = iconv.getDecoder('utf16-be')
 					this._client.on('close', (hadError: boolean) => this._onClose(hadError))
 					this._client.on('connect', () => this._onConnected())
 					this._client.on('data', (data: Buffer) => this._onData(data))
@@ -394,7 +397,9 @@ export class MosSocketClient extends EventEmitter<MosSocketClientEvents> {
 	/** */
 	private _onData(data: Buffer) {
 		this.emit(SocketConnectionEvent.ALIVE)
-		const messageString: string = iconv.decode(data, 'utf16-be')
+		// The decoder is stateful: a UTF-16 code unit split across two TCP chunks is kept until the next chunk arrives.
+		if (!this._decoder) this._decoder = iconv.getDecoder('utf16-be')
+		const messageString: string = this._decoder.write(data)
 
 		this.emit('rawMessage', 'recieved', messageString)
 

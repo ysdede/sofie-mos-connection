@@ -471,8 +471,11 @@ export class MosConnection extends EventEmitter<MosConnectionEvents> implements 
 		client.socket.on('drain', () => {
 			this.debugTrace('Socket Drain')
 		})
+		// Use a stateful decoder per socket, so that a UTF-16 code unit split across two TCP chunks
+		// (an odd byte count in one chunk) is kept and joined with the next chunk instead of being lost:
+		const decoder = iconv.getDecoder('utf16-be')
 		client.socket.on('data', (data: Buffer) => {
-			const messageString = iconv.decode(data, 'utf16-be')
+			const messageString = decoder.write(data)
 
 			this.emit('rawMessage', 'incoming', 'recieved', messageString)
 
