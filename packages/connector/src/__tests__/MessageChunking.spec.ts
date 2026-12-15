@@ -255,6 +255,50 @@ describe('message chunking', () => {
 		expect(onRequestMOSObject).toHaveBeenCalledTimes(1)
 	})
 
+	test('chunk split at an odd byte', async () => {
+		// TCP can split a message anywhere, also in the middle of a 2-byte UTF-16 code unit.
+		const mockReply = vitest.fn((data: Buffer) => {
+			const str = decode(data)
+			const messageID = getMessageId(str)
+			const repl = encode(getXMLReply(messageID, xmlData.roList))
+
+			const splitPoint = 101 // odd: splits a UTF-16 code unit in half
+			return [repl.subarray(0, splitPoint), repl.subarray(splitPoint)]
+		})
+
+		socketMockUpper.mockAddReply(mockReply)
+		if (!xmlApiData.roList.ID) throw new Error(`xmlApiData.roList.ID not set`)
+		const returnedObj = (await mosDevice.sendRequestRunningOrder(xmlApiData.roList.ID)) as IMOSRunningOrder
+		await socketMockUpper.mockWaitForSentMessages()
+		expect(mockReply).toHaveBeenCalledTimes(1)
+		expect(returnedObj).toMatchObject(xmlApiData.roList2)
+	})
+
+	test('incoming message split at an odd byte', async () => {
+		const onRequestMOSObject = vitest.fn(async (_objId: string) => {
+			return xmlApiData.mosObj
+		})
+		mosDevice.onRequestMOSObject(async (objId: string): Promise<IMOSObject | null> => {
+			return onRequestMOSObject(objId)
+		})
+
+		const message = encode(makeFakeIncomingMessage(`<mosReqObj><objID>M000123</objID></mosReqObj>`).message)
+		const splitPoint = 101 // odd: splits a UTF-16 code unit in half
+
+		serverSocketMockLower.mockReceiveMessage(message.subarray(0, splitPoint))
+		expect(onRequestMOSObject).toHaveBeenCalledTimes(0)
+
+		serverSocketMockLower.mockReceiveMessage(message.subarray(splitPoint))
+		expect(onRequestMOSObject).toHaveBeenCalledTimes(1)
+		expect(onRequestMOSObject).toHaveBeenCalledWith('M000123')
+
+		// The connection is still usable afterwards:
+		const message2 = makeFakeIncomingMessage(`<mosReqObj><objID>M000124</objID></mosReqObj>`)
+		sendFakeIncomingMessage(serverSocketMockLower, message2.message)
+		expect(onRequestMOSObject).toHaveBeenCalledTimes(2)
+		expect(onRequestMOSObject).toHaveBeenLastCalledWith('M000124')
+	})
+
 	test('multiple mos tags', async () => {
 		const onRequestMOSObject = vitest.fn(async (_objId: string) => {
 			return xmlApiData.mosObj
