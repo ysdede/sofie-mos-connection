@@ -389,6 +389,8 @@ export class MosSocketClient extends EventEmitter<MosSocketClientEvents> {
 
 	/** */
 	private _onConnected() {
+		// A reconnect can reuse the same Socket, but it starts a new byte stream, so it gets a fresh decoder:
+		this._decoder = iconv.getDecoder('utf16-be')
 		this.emit(SocketConnectionEvent.ALIVE)
 		this._clearConnectionAttemptTimer()
 		this.connected = true
@@ -524,6 +526,8 @@ export class MosSocketClient extends EventEmitter<MosSocketClientEvents> {
 	/** */
 	private _onClose(hadError: boolean) {
 		this.connected = false
+		// Drop any half code unit left from the closed stream, so it is not joined to the next connection's first byte:
+		this._decoder = undefined
 		// this._readyToSendMessage = false
 		if (hadError) {
 			this.emit('warning', 'Socket closed with error')
